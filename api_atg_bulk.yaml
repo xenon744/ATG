@@ -1,0 +1,166 @@
+openapi: 3.0.0
+info:
+  title: AIRTIME TECH GLOBAL SMS API
+  description: |
+    API HTTP/HTTPS para envío masivo de SMS y recepción de reportes de entrega (DLR).
+    
+    **Versión del documento:** 4.1.0
+  version: "4.1.0"
+  contact:
+    name: Soporte Técnico
+servers:
+  - url: http://sms-engage.airtimeconnect.ai:32090
+    description: Servidor HTTP 
+  - url: https://sms-engage.airtimeconnect.ai:42090
+    description: Servidor HTTPS (Seguro) 
+
+paths:
+  /bulk/sendsms:
+    post:
+      summary: Enviar SMS (Bulk)
+      description: Permite enviar mensajes SMS individuales o concatenados. 
+      operationId: sendSms
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmsSubmission'
+            example:
+              type: "text"
+              auth:
+                username: "testuser"
+                password: "testpassword"
+              sender: "BulkTest"
+              receiver: "4179123456"
+              dcs: "GSM"
+              text: "Este es un mensaje de prueba"
+              dlrMask: 19
+              dlrUrl: "http://mi-servidor.com/dlr"
+      responses:
+        '202':
+          description: Aceptado. El mensaje ha sido encolado para envío. 
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '420':
+          description: Fallo en la invocación (Error de validación o lógica). 
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Error interno del servidor. Esperar 1 minuto antes de reintentar. 
+
+      # Definición del Webhook (DLR)
+      callbacks:
+        deliveryReceipt:
+          '{$request.body#/dlrUrl}':
+            post:
+              summary: Recepción de DLR
+              description: AIRTIME enviará un POST a tu URL cuando cambie el estado del mensaje. 
+              requestBody:
+                required: true
+                content:
+                  application/json:
+                    schema:
+                      $ref: '#/components/schemas/DlrPayload'
+              responses:
+                '200':
+                  description: Tu servidor debe responder 200 OK.
+
+components:
+  schemas:
+    # Esquema de Envío
+    SmsSubmission:
+      type: object
+      required:
+        - type
+        - auth
+        - sender
+        - receiver
+        - text
+      properties:
+        type:
+          type: string
+          enum: [text, wsi]
+          description: Tipo de mensaje. 
+        auth:
+          type: object
+          properties:
+            username:
+              type: string
+              description: Usuario de la cuenta. 
+            password:
+              type: string
+              description: Contraseña de la cuenta. 
+        sender:
+          type: string
+          description: Remitente (Alfanumérico o numérico). 
+        receiver:
+          type: string
+          description: Número de destino (formato internacional). 
+        text:
+          type: string
+          description: Contenido del mensaje UTF-8. 
+        dcs:
+          type: string
+          enum: [GSM, UCS]
+          default: GSM
+          description: Codificación del mensaje (GSM o UCS para Unicode). 
+        dlrMask:
+          type: integer
+          default: 19
+          description: Máscara de eventos DLR (19 recomendado). 
+        dlrUrl:
+          type: string
+          format: uri
+          description: URL donde recibirás los reportes de entrega. 
+
+    # Esquema de Respuesta Exitosa
+    SuccessResponse:
+      type: object
+      properties:
+        msgId:
+          type: string
+          format: uuid
+          description: ID único del mensaje. 
+        numParts:
+          type: integer
+          description: Número de partes del mensaje (concatenación). 
+
+    # Esquema de Error
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              description: Código de error (ej. "105" para Throttling, "107" Sender inválido). 
+            message:
+              type: string
+              description: Descripción del error. 
+
+    # Esquema del Payload DLR (Reporte de entrega)
+    DlrPayload:
+      type: object
+      properties:
+        msgId:
+          type: string
+          description: ID del mensaje original. 
+        event:
+          type: string
+          enum: [DELIVERED, UNDELIVERED, REJECTED, BUFFERED, SENT_TO_SMSC]
+          description: Estado del mensaje. 
+        errorCode:
+          type: integer
+          description: 0 si no hay error, otro valor indica falla. 
+        partNum:
+          type: integer
+          description: Número de la parte actual. 
+        dlrTime:
+          type: integer
+          description: Segundos transcurridos hasta el reporte.
